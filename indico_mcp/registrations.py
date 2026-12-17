@@ -734,8 +734,12 @@ def register_tools(registry):
 
     @registry.tool(read_only=False, idempotent=True)
     def indico_update_registration_field(user, event_id: ID, form_id: ID, field_id: ID,
-                                         title: TITLE | None = None, description: DESCRIPTION | None = None):
-        """Edit the title or description of an existing field, including built-in fields such as Affiliation."""
+                                         title: TITLE | None = None, description: DESCRIPTION | None = None,
+                                         required: bool | None = None):
+        """Edit the title, description or required setting of an existing field.
+
+        Works on built-in fields such as Affiliation too. First name, last name and email always stay required.
+        """
         form = _editable_form(user, event_id, form_id)
         field = _form_field(form, field_id)
         updates = {}
@@ -747,8 +751,13 @@ def register_tools(registry):
             if '\0' in description:
                 raise BadRequest('The description contains an invalid character.')
             updates['description'] = description
+        if required is not None:
+            if (not required and field.type == RegistrationFormItemType.field_pd
+                    and field.personal_data_type.is_required):
+                raise BadRequest('This personal data field is always required.')
+            updates['is_required'] = required
         if not updates:
-            raise BadRequest('Supply a title or description to update.')
+            raise BadRequest('Supply a title, description or required setting to update.')
         changes = field.populate_from_dict(updates)
         if changes:
             db.session.flush()
@@ -757,6 +766,7 @@ def register_tools(registry):
                       f'Field "{field.title}" in "{form.title}" modified', user,
                       data={'Changes': make_diff_log(changes, {
                           'title': {'title': 'Title', 'type': 'string'}, 'description': {'title': 'Description'},
+                          'is_required': {'title': 'Required'},
                       })})
         return {'id': field.id, 'name': field.html_field_name, 'field': field.view_data}
 

@@ -147,6 +147,24 @@ def test_registration_field_rename_move_and_empty_section_cleanup(indico_app, to
     assert renamed['title'] == update['title'] and renamed['description'] == update['description']
     assert renamed['affiliationMode'] == affiliation['affiliationMode']
     assert renamed['htmlName'] == 'affiliation' and renamed['fieldIsPersonalData']
+    assert not affiliation['isRequired']
+    denied = _call(client, participant, 'indico_update_registration_field', **form, field_id=affiliation['id'],
+                   required=True, error=True)
+    assert denied['error'] == 'Forbidden'
+    required = dict(field_id=affiliation['id'], required=True)
+    made_required = _call(client, manager, 'indico_update_registration_field', **form, **required)['field']
+    assert made_required['isRequired'] and made_required['title'] == update['title']
+    assert _call(client, manager, 'indico_update_registration_field', **form, **required)['field'] == made_required
+    kept = _call(client, manager, 'indico_update_registration_field', **form, field_id=email['id'], required=False,
+                 error=True)
+    assert kept['error'] == 'This personal data field is always required.'
+    blank = _call(client, token['other'], 'indico_submit_registration', **form, values={
+        'first_name': 'Other', 'last_name': 'Test',
+    }, error=True)
+    assert 'affiliation' in blank['details']
+    view = _call(indico_app.test_client(), manager, 'indico_get_registration_form', **form, management=True)['form']
+    assert view['items'][str(affiliation['id'])]['isRequired']
+    assert view['items'][str(email['id'])]['isRequired']
     required_field = _call(client, manager, 'indico_move_registration_field', **form, field_id=email['id'],
                            after_field_id=status['id'], error=True)
     assert required_field['error'] == 'Required personal data fields must stay in the built-in personal data section.'
